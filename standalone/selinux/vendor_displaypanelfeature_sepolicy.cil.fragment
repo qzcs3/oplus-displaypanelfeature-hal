@@ -26,7 +26,7 @@
 (typeattributeset mlstrustedsubject (oplus_hal_displaypanelfeature))
 (typeattributeset hal_displaypanelfeature (oplus_hal_displaypanelfeature))
 (typeattributeset hal_displaypanelfeature_server (oplus_hal_displaypanelfeature))
-(typeattributeset hal_displaypanelfeature_client (system_server_30_0 surfaceflinger_30_0 platform_app_30_0 system_app_30_0 priv_app_30_0 horae shell_30_0 dumpstate_30_0 hal_graphics_composer_default))
+(typeattributeset hal_displaypanelfeature_client (system_server_30_0 surfaceflinger_30_0 platform_app_30_0 system_app_30_0 priv_app_30_0 engineermode_app horae shell_30_0 dumpstate_30_0 hal_graphics_composer_default))
 (typeattributeset file_type (oplus_hal_displaypanelfeature_exec))
 (typeattributeset exec_type (oplus_hal_displaypanelfeature_exec))
 (typeattributeset vendor_file_type (oplus_hal_displaypanelfeature_exec))

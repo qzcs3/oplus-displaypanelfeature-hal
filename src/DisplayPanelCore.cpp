@@ -222,6 +222,17 @@ int32_t DisplayPanelCore::mapOplusSeedToMdnieMode(int32_t oplusSeed) {
     // Samsung A52s mDNIe modes (verified in SemMdnieManagerService.java):
     //   0 = Dynamic, 1 = Standard (AMOLED Cinema), 2 = Natural (AMOLED Photo),
     //   3 = Movie (sRGB), 4 = Auto (Vivid)
+    // ColorOS 17 OplusFeatureColorMode & donor SetDisplayPanelSeed also send
+    // 100..139 (e.g. WCG3_SRGB/P3 "102", loading-effect 100..103, 110..132).
+    if (oplusSeed >= 100) {
+        switch (oplusSeed % 10) {
+            case 0: return 4;  // P3 / Loading Vivid -> Auto/Vivid
+            case 1: return 2;  // sRGB / Gentle -> Natural
+            case 2: return 4;  // WCG3 Native/Vivid -> Auto/Vivid
+            case 3: return 1;  // Cinema / Brilliant -> Standard/Cinema
+            default: return 4;
+        }
+    }
     switch (oplusSeed) {
         case 0: return 4;  // Vivid / P3 -> Auto/Vivid
         case 1: return 2;  // Gentle / sRGB -> Natural
@@ -395,7 +406,7 @@ int32_t DisplayPanelCore::getFeatureValuesLocked(uint32_t dpId,
                     dc = static_cast<int32_t>(b2 & 0xFFu);
                 }
             }
-            int32_t yr = 0x21, mo = 0x04;
+            int32_t yr = 21, mo = 4;
             std::string mfgRaw;
             if (readSysfsString(joinPath(paths_.lcdPanelDir, "manufacture_date"), &mfgRaw) == 0) {
                 std::string d = extractDigitsDate(mfgRaw);
@@ -445,14 +456,9 @@ int32_t DisplayPanelCore::getFeatureValuesLocked(uint32_t dpId,
         }
 
         case FeatureId::HBM: {
-            std::string raw;
-            int32_t maskVal = 0;
-            if (readSysfsString(joinPath(paths_.lcdPanelDir, "actual_mask_brightness"), &raw) == 0 &&
-                parseFirstInt(raw, &maskVal) && maskVal > 0) {
-                vals->push_back(1);
-            } else {
-                vals->push_back(hbmMode_);
-            }
+            // Return tracked global HBM state directly; actual_mask_brightness is
+            // shared with FOD (fpPress_/dimlayHbm_) and must not spoof HBM=1.
+            vals->push_back(hbmMode_);
             return 0;
         }
 
@@ -584,14 +590,17 @@ int32_t DisplayPanelCore::setFeatureValuesLocked(uint32_t dpId,
     const int32_t v0 = inValues[0];
     switch (dpId) {
         case FeatureId::SEED: {
-            if (v0 < 0 || v0 > 16) {
+            const bool validSeed = (v0 >= 0 && v0 <= 16) || (v0 >= 100 && v0 <= 139);
+            if (!validSeed) {
                 return -1;
             }
             seedMode_ = v0;
             seedInitialized_ = true;
-            const int32_t mdnieMode = mapOplusSeedToMdnieMode(v0);
-            (void)writeSysfsString(joinPath(paths_.mdnieDir, "mode"),
-                                   std::to_string(mdnieMode));
+            if (isPanelOnLocked()) {
+                const int32_t mdnieMode = mapOplusSeedToMdnieMode(v0);
+                (void)writeSysfsString(joinPath(paths_.mdnieDir, "mode"),
+                                       std::to_string(mdnieMode));
+            }
             return 0;
         }
 
@@ -611,8 +620,10 @@ int32_t DisplayPanelCore::setFeatureValuesLocked(uint32_t dpId,
                 return -1;
             }
             hbmMode_ = v0;
-            (void)writeSysfsString(joinPath(paths_.mdnieDir, "outdoor"),
-                                   v0 > 0 ? "1" : "0");
+            if (isPanelOnLocked()) {
+                (void)writeSysfsString(joinPath(paths_.mdnieDir, "outdoor"),
+                                       v0 > 0 ? "1" : "0");
+            }
             applyEffectiveMaskBrightnessLocked();
             return 0;
         }
@@ -640,6 +651,9 @@ int32_t DisplayPanelCore::setFeatureValuesLocked(uint32_t dpId,
         }
 
         case FeatureId::OBRIGHTNESS: {
+            if (v0 < 0) {
+                return -1;
+            }
             const int32_t maxB = readMaxBrightnessLocked();
             const int32_t clamped = std::clamp(v0, 0, maxB);
             (void)writeSysfsString(joinPath(paths_.backlightDir, "brightness"),
@@ -663,8 +677,10 @@ int32_t DisplayPanelCore::setFeatureValuesLocked(uint32_t dpId,
 
         case FeatureId::GAME_EYE_CARE: {
             gameEyeCare_ = (v0 != 0) ? 1 : 0;
-            (void)writeSysfsString(joinPath(paths_.mdnieDir, "night_mode"),
-                                   gameEyeCare_ ? "1 4" : "0 0");
+            if (isPanelOnLocked()) {
+                (void)writeSysfsString(joinPath(paths_.mdnieDir, "night_mode"),
+                                       gameEyeCare_ ? "1 4" : "0 0");
+            }
             return 0;
         }
 
@@ -673,8 +689,10 @@ int32_t DisplayPanelCore::setFeatureValuesLocked(uint32_t dpId,
                 return -1;
             }
             reduceWhitePoint_ = v0;
-            (void)writeSysfsString(joinPath(paths_.mdnieDir, "whiteRGB"),
-                                   mapReduceWhitePointToWhiteRgb(v0));
+            if (isPanelOnLocked()) {
+                (void)writeSysfsString(joinPath(paths_.mdnieDir, "whiteRGB"),
+                                       mapReduceWhitePointToWhiteRgb(v0));
+            }
             return 0;
         }
 

@@ -153,8 +153,25 @@ int main() {
 
         CHECK(core.setDisplayPanelFeatureValue(FeatureId::SEED, {3}) == 0);
         CHECK(readFile(tmp / "mdnie/mode") == "1");
+
+        // ColorOS 17 OplusFeatureColorMode & donor SetDisplayPanelSeed send 100..139
+        // (e.g., WCG3_SRGB/P3 "102", loading-effect 100..103, 110..132).
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::SEED, {102}) == 0);
+        CHECK(readFile(tmp / "mdnie/mode") == "4");
+        CHECK(core.getDisplayPanelFeatureValue(FeatureId::SEED, &out) == 0 && out[0] == 102);
+
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::SEED, {101}) == 0);
+        CHECK(readFile(tmp / "mdnie/mode") == "2");
+        CHECK(core.getDisplayPanelFeatureValue(FeatureId::SEED, &out) == 0 && out[0] == 101);
+
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::SEED, {123}) == 0);
+        CHECK(readFile(tmp / "mdnie/mode") == "1");
+        CHECK(core.getDisplayPanelFeatureValue(FeatureId::SEED, &out) == 0 && out[0] == 123);
+
         CHECK(core.setDisplayPanelFeatureValue(FeatureId::SEED, {-1}) == -1);
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::SEED, {17}) == -1);
         CHECK(core.setDisplayPanelFeatureValue(FeatureId::SEED, {99}) == -1);
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::SEED, {140}) == -1);
     }
 
     // 5. Max brightness, current brightness, power status, BPP, panel type, VRR, ESD, CABC, FP_TYPE.
@@ -176,10 +193,12 @@ int main() {
         CHECK(core.getDisplayPanelFeatureValue(FeatureId::CABC_STATUS, &out) == 0 && out[0] == 1);
         CHECK(core.getDisplayPanelFeatureValue(FeatureId::CCD_CHECK, &out) == 0 && out[0] == 0);
 
-        // Brightness clamping.
+        // Brightness clamping & negative rejection (must NOT zero out backlight).
         CHECK(core.setDisplayPanelFeatureValue(FeatureId::OBRIGHTNESS, {9999}) == 0);
         CHECK(readFile(tmp / "backlight/brightness") == "486");
-        CHECK(core.setDisplayPanelFeatureValue(FeatureId::OBRIGHTNESS, {-5}) == 0);
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::OBRIGHTNESS, {-5}) == -1);
+        CHECK(readFile(tmp / "backlight/brightness") == "486");
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::OBRIGHTNESS, {0}) == 0);
         CHECK(readFile(tmp / "backlight/brightness") == "0");
 
         // CABC / ACL toggle.
@@ -205,7 +224,20 @@ int main() {
         CHECK(readFile(tmp / "mdnie/outdoor") == "0");
         CHECK(readFile(tmp / "lcd/mask_brightness") == "0");
 
-        // Screen off: dpms=Off must skip mask_brightness writes cleanly.
+        // FOD active while global HBM is off must NOT make get(HBM) report 1.
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::FPPRESS, {1}) == 0);
+        writeFile(tmp / "lcd/actual_mask_brightness", "486\n");
+        std::vector<int32_t> hbmOut(1, -1);
+        CHECK(core.getDisplayPanelFeatureValue(FeatureId::HBM, &hbmOut) == 0 && hbmOut[0] == 0);
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::FPPRESS, {0}) == 0);
+        writeFile(tmp / "lcd/actual_mask_brightness", "0\n");
+
+        // Screen off: dpms=Off must skip mask_brightness AND mDNIe writes cleanly
+        // (Samsung SDE logs "Panel is not ready. Panel State(0)" on mDNIe writes while Off).
+        writeFile(tmp / "mdnie/mode", "4\n");
+        writeFile(tmp / "mdnie/outdoor", "0\n");
+        writeFile(tmp / "mdnie/night_mode", "0 0\n");
+        writeFile(tmp / "mdnie/whiteRGB", "0 0 0\n");
         writeFile(tmp / "drm/dpms", "Off\n");
         writeFile(tmp / "backlight/actual_brightness", "0\n");
         std::vector<int32_t> out(1, -1);
@@ -214,7 +246,33 @@ int main() {
         CHECK(core.setDisplayPanelFeatureValue(FeatureId::FPPRESS, {1}) == 0);
         CHECK(readFile(tmp / "lcd/mask_brightness") == "0");
         CHECK(core.setDisplayPanelFeatureValue(FeatureId::FPPRESS, {0}) == 0);
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::SEED, {101}) == 0);
+        CHECK(readFile(tmp / "mdnie/mode") == "4");  // unchanged while Off
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::HBM, {1}) == 0);
+        CHECK(readFile(tmp / "mdnie/outdoor") == "0");  // unchanged while Off
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::HBM, {0}) == 0);
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::GAME_EYE_CARE, {1}) == 0);
+        CHECK(readFile(tmp / "mdnie/night_mode") == "0 0");  // unchanged while Off
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::GAME_EYE_CARE, {0}) == 0);
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::REDUCE_WHITE_POINT, {50}) == 0);
+        CHECK(readFile(tmp / "mdnie/whiteRGB") == "0 0 0");  // unchanged while Off
+        CHECK(core.setDisplayPanelFeatureValue(FeatureId::REDUCE_WHITE_POINT, {0}) == 0);
         writeFile(tmp / "drm/dpms", "On\n");
+        writeFile(tmp / "backlight/actual_brightness", "180\n");
+    }
+
+    // 6b. Aftermarket / missing sysfs fallback uses consistent decimal year/month (21, 4).
+    {
+        SysfsPaths emptyPaths;
+        emptyPaths.lcdPanelDir = (tmp / "missing_lcd").string();
+        emptyPaths.mdnieDir = (tmp / "missing_mdnie").string();
+        emptyPaths.backlightDir = (tmp / "missing_bl").string();
+        emptyPaths.drmDir = (tmp / "missing_drm").string();
+        DisplayPanelCore fallbackCore(emptyPaths);
+        std::vector<int32_t> pidOut(5, -1);
+        CHECK(fallbackCore.getDisplayPanelFeatureValue(FeatureId::PANEL_ID, &pidOut) == 0);
+        CHECK(pidOut[0] == 0x80 && pidOut[1] == 0x00 && pidOut[2] == 0x0a);
+        CHECK(pidOut[3] == 21 && pidOut[4] == 4);
     }
 
     // 7. AOD, Game Eye Care, Reduce White Point.
