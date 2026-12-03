@@ -1,0 +1,5 @@
+standalone/build/
+standalone/dist/vendor/bin/
+*.o
+*.a
+*.so

@@ -1,0 +1,66 @@
+; Reference SELinux CIL fragment for Samsung Galaxy A52s 5G (plat_sepolicy_vers=30.0)
+; Stage into target/vendor/etc/selinux/{vendor_sepolicy.cil,vendor_service_contexts,vendor_file_contexts}
+; ONLY when explicitly approved for vendor.img integration.
+;
+; --- vendor_service_contexts ---
+; vendor.oplus.hardware.displaypanelfeature.IDisplayPanelFeature/default u:object_r:oplus_hal_displaypanel_service:s0
+;
+; --- vendor_file_contexts ---
+; /(vendor|system/vendor|odm)/bin/hw/vendor\.oplus\.hardware\.displaypanelfeature-service u:object_r:oplus_hal_displaypanelfeature_exec:s0
+;
+; --- vendor_sepolicy.cil ---
+; === HAL-M7a: OPlus DisplayPanelFeature AIDL HAL (V1) ===
+(type oplus_hal_displaypanelfeature)
+(roletype object_r oplus_hal_displaypanelfeature)
+(type oplus_hal_displaypanelfeature_exec)
+(roletype object_r oplus_hal_displaypanelfeature_exec)
+(type oplus_hal_displaypanel_service)
+(roletype object_r oplus_hal_displaypanel_service)
+
+(typeattribute hal_displaypanelfeature)
+(typeattribute hal_displaypanelfeature_client)
+(typeattribute hal_displaypanelfeature_server)
+
+(typeattributeset domain (oplus_hal_displaypanelfeature))
+(typeattributeset halserverdomain (oplus_hal_displaypanelfeature))
+(typeattributeset mlstrustedsubject (oplus_hal_displaypanelfeature))
+(typeattributeset hal_displaypanelfeature (oplus_hal_displaypanelfeature))
+(typeattributeset hal_displaypanelfeature_server (oplus_hal_displaypanelfeature))
+(typeattributeset hal_displaypanelfeature_client (system_server_30_0 surfaceflinger_30_0 platform_app_30_0 system_app_30_0 priv_app_30_0 horae shell_30_0 dumpstate_30_0 hal_graphics_composer_default))
+(typeattributeset file_type (oplus_hal_displaypanelfeature_exec))
+(typeattributeset exec_type (oplus_hal_displaypanelfeature_exec))
+(typeattributeset vendor_file_type (oplus_hal_displaypanelfeature_exec))
+(typeattributeset hal_service_type (oplus_hal_displaypanel_service))
+(typeattributeset vendor_service (oplus_hal_displaypanel_service))
+(typeattributeset service_manager_type (oplus_hal_displaypanel_service))
+
+; Init domain transition
+(allow init_30_0 oplus_hal_displaypanelfeature_exec (file (read getattr map execute open)))
+(allow init_30_0 oplus_hal_displaypanelfeature (process (transition siginh rlimitinh)))
+(dontaudit init_30_0 oplus_hal_displaypanelfeature (process (noatsecure)))
+(allow oplus_hal_displaypanelfeature oplus_hal_displaypanelfeature_exec (file (read getattr map execute open entrypoint)))
+(typetransition init_30_0 oplus_hal_displaypanelfeature_exec process oplus_hal_displaypanelfeature)
+
+; ServiceManager & Binder IPC
+(allow hal_displaypanelfeature_server oplus_hal_displaypanel_service (service_manager (add find)))
+(allow hal_displaypanelfeature_client oplus_hal_displaypanel_service (service_manager (find)))
+(dontaudit untrusted_app_30_0 oplus_hal_displaypanel_service (service_manager (find)))
+(allow hal_displaypanelfeature_client hal_displaypanelfeature_server (binder (call transfer)))
+(allow hal_displaypanelfeature_server hal_displaypanelfeature_client (binder (transfer)))
+(allow hal_displaypanelfeature_client hal_displaypanelfeature_server (fd (use)))
+(allow hal_displaypanelfeature_server servicemanager_30_0 (binder (call transfer)))
+(allow servicemanager_30_0 hal_displaypanelfeature_server (binder (call transfer)))
+(allow servicemanager_30_0 hal_displaypanelfeature_server (dir (search)))
+(allow servicemanager_30_0 hal_displaypanelfeature_server (file (read open)))
+(allow servicemanager_30_0 hal_displaypanelfeature_server (process (getattr)))
+
+; Verified A52s SM7325 display sysfs access (live ls -lZ on R5CR9221AAW)
+(allow oplus_hal_displaypanelfeature sysfs_30_0 (dir (search read open getattr)))
+(allow oplus_hal_displaypanelfeature sysfs_30_0 (lnk_file (read getattr)))
+(allow oplus_hal_displaypanelfeature sysfs_30_0 (file (read open getattr)))
+(allow oplus_hal_displaypanelfeature sysfs_lcd_writable (dir (search read open getattr)))
+(allow oplus_hal_displaypanelfeature sysfs_lcd_writable (file (read write open getattr)))
+(allow oplus_hal_displaypanelfeature sysfs_app_writable (dir (search read open getattr)))
+(allow oplus_hal_displaypanelfeature sysfs_app_writable (file (read write open getattr)))
+(allow oplus_hal_displaypanelfeature vendor_sysfs_graphics (dir (search read open getattr)))
+(allow oplus_hal_displaypanelfeature vendor_sysfs_graphics (file (read write open getattr)))
